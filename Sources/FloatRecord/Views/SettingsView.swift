@@ -123,8 +123,16 @@ struct SettingsView: View {
 
                 Toggle("Zen 模式（隐藏笔记列表）", isOn: $settings.zenModeEnabled)
                     .font(.system(size: 12))
-                Toggle("登录时自动启动", isOn: $settings.launchAtLogin)
-                    .font(.system(size: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("登录时自动启动", isOn: $settings.launchAtLogin)
+                        .font(.system(size: 12))
+                    if let error = settings.loginItemError {
+                        Text(error)
+                            .font(.caption2)
+                            .foregroundColor(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
 
                 HStack {
                     Text("历史上限").font(.system(size: 12))

@@ -1,5 +1,4 @@
 import Foundation
-import ServiceManagement
 
 final class SettingsStore: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -22,6 +21,11 @@ final class SettingsStore: ObservableObject {
             applyLoginItem()
         }
     }
+    /// 自启设置失败原因，nil 表示成功。供设置页展示。
+    @Published var loginItemError: String?
+
+    private var isApplyingLoginItem = false
+    private let launchManager = LaunchAtLoginManager.shared
     @Published var panelHotkey: HotkeyCombo {
         didSet {
             defaults.set(panelHotkey.keyCode, forKey: SettingsKeys.togglePanelKeyCode)
@@ -47,7 +51,6 @@ final class SettingsStore: ObservableObject {
         lastOpenedNoteURL = Self.loadURL(forKey: SettingsKeys.lastOpenedNote)
         historyLimit = defaults.object(forKey: SettingsKeys.historyLimit) as? Int ?? 200
         zenModeEnabled = defaults.bool(forKey: SettingsKeys.zenMode)
-        launchAtLogin = defaults.bool(forKey: SettingsKeys.launchAtLogin)
 
         let panelCode = UInt32(defaults.integer(forKey: SettingsKeys.togglePanelKeyCode))
         let panelMods = UInt32(defaults.integer(forKey: SettingsKeys.togglePanelModifiers))
@@ -56,6 +59,13 @@ final class SettingsStore: ObservableObject {
         let historyCode = UInt32(defaults.integer(forKey: SettingsKeys.toggleHistoryKeyCode))
         let historyMods = UInt32(defaults.integer(forKey: SettingsKeys.toggleHistoryModifiers))
         historyHotkey = historyCode == 0 ? .defaultHistory : HotkeyCombo(keyCode: historyCode, modifiers: historyMods)
+
+        // 所有存储属性初始化完后再赋值：回读 launchctl 真实状态，不信 UserDefaults 缓存。
+        // 用 guard 标志阻止 didSet 在启动时误触发注册。
+        isApplyingLoginItem = true
+        launchAtLogin = launchManager.isEnabled
+        defaults.set(launchAtLogin, forKey: SettingsKeys.launchAtLogin)
+        isApplyingLoginItem = false
     }
 
     /// 以绝对路径字符串存储，避免 UserDefaults 把 URL 写成 "~/..." 导致重启后 fileExists 失败。
@@ -73,14 +83,25 @@ final class SettingsStore: ObservableObject {
     }
 
     private func applyLoginItem() {
+        guard !isApplyingLoginItem else { return }
+        isApplyingLoginItem = true
+        defer { isApplyingLoginItem = false }
+
         do {
             if launchAtLogin {
-                try SMAppService.mainApp.register()
+                try launchManager.enable()
             } else {
-                try SMAppService.mainApp.unregister()
+                try launchManager.disable()
             }
+            loginItemError = nil
         } catch {
-            NSLog("FloatRecord: 登录自启设置失败: \(error.localizedDescription)")
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            loginItemError = message
+            NSLog("FloatRecord: 登录自启设置失败: \(message)")
+            // 回读真实状态，把开关拨回正确位置，避免「显示开但实际没生效」。
+            let actual = launchManager.isEnabled
+            launchAtLogin = actual
+            defaults.set(actual, forKey: SettingsKeys.launchAtLogin)
         }
     }
 }
